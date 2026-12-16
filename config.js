@@ -1,0 +1,1 @@
+window.TD={api:'https://script.google.com/macros/s/AKfycbx8-mHLHSNm2Fu0fobP6w6OsceFN8TK1lzgK5QfzOYmuf0DwBbe-h4vQimgGABp_SAU9g/exec',client:'989871377193-kamjtc3169h06uu72849hus05hf6ijcj.apps.googleusercontent.com',page:'https://topaldombg.github.io/prilozhenie/',owner:'topaldom.bg@gmail.com'};

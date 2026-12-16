@@ -17,16 +17,16 @@ function two(n){return String(n).padStart(2,'0')}
 function up(s,n,dir,t){var d=new Date(),nm=d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate())+' '+two(d.getHours())+'-'+two(d.getMinutes())+' фактура '+n+'.jpg';
  return(s.fid?Promise.resolve():drive('upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary=tdtdtdtd'},body:new Blob(['--tdtdtdtd\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+JSON.stringify({name:nm,parents:[dir]})+'\r\n--tdtdtdtd\r\nContent-Type: image/jpeg\r\n\r\n',s.blob,'\r\n--tdtdtdtd--'])},t).then(function(f){s.fid=f.id})).then(function(){if(s.ok)return;return drive('drive/v3/files/'+s.fid+'/permissions?sendNotificationEmail=false&fields=id',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:'reader',type:'user',emailAddress:TD.owner})},t).then(function(){s.ok=1})})}
 // Праща на части по 6. Изпратените излизат от списъка, така че при прекъсване продължава с останалите.
-function sendAll(a,t){var all=a.photos.length,n=0,last;a.step(0,all);
+function sendAll(a,t){var n=a.photos.sent||0,all=n+a.photos.length,last;a.step(n,all);
  return folder('Топъл Дом – фактури','',t).then(function(p){return folder('Проект '+a.site,p,t)}).then(function next(dir){
   if(!a.photos.length)return last;var g=a.photos.slice(0,6),k=0,done=n,er;
   function one(){if(er||k>=g.length)return Promise.resolve();var i=k++;return up(g[i],done+i+1,dir,t).then(function(){a.step(++n,all);return one()},function(e){er=er||e})}
-  return Promise.all([one(),one(),one()]).then(function(){if(er)throw er;return api('invoice',{id:g.map(function(s){return s.key}).join(''),site:a.site,files:g.map(function(s){return s.fid})},t)}).then(function(s){last=s;a.photos.splice(0,g.length);a.draw();return next(dir)})})}
+  return Promise.all([one(),one(),one()]).then(function(){if(er)throw er;return api('invoice',{id:g.map(function(s){return s.key}).join(''),site:a.site,files:g.map(function(s){return s.fid})},t)}).then(function(s){last=s;a.photos.splice(0,g.length);a.photos.sent=done+g.length;a.draw();return next(dir)})})}
 function el(t,p,k){var e=document.createElement(t);for(var x in p||{})x==='text'?e.textContent=p[x]:x in e?e[x]=p[x]:e.setAttribute(x,p[x]);(k||[]).forEach(function(c){c&&e.append(c)});return e}
 function show(k,top){app.replaceChildren.apply(app,k);back.hidden=!!top;goBack=null;opn.hidden=!S;scrollTo(0,0)}
 function msg(t,err){var o=app.querySelector('.msg');o&&o.remove();var m=el('div',{className:'msg'+(err?' err':''),text:t});app.append(m);m.scrollIntoView({block:'nearest'})}
 function errText(e){return String(e&&e.message||e).replace(/^(Error|Exception): /,'')||'Няма връзка. Опитайте пак.'}
-function run(b,text,p,done){if(busy)return;busy=true;var old=b.textContent;b.disabled=true;b.textContent=text;p().then(done).catch(function(e){msg(errText(e),1)}).then(function(){busy=false;b.disabled=false;b.textContent=old})}
+function run(b,text,p,done){if(busy)return;busy=true;var old=b.textContent;b.disabled=true;b.textContent=text;p().then(done).catch(function(e){msg(errText(e),1)}).then(function(){busy=false;b.disabled=false;b.textContent=old;b.lab&&b.lab()})}
 function eur(n){return Number(n).toFixed(2).replace('.',',')+'\u00a0€'}
 function id(){var a=new Uint8Array(12);crypto.getRandomValues(a);return Array.from(a,function(x){return x.toString(16).padStart(2,'0')}).join('')}
 function btn(t,c,f){return el('button',{type:'button',className:'big '+(c||''),text:t,onclick:f})}
@@ -51,20 +51,24 @@ function readable(c,i){if(Math.max(i.width,i.height)<900)return 'Снимкат�
  for(var y=1;y<h-1;y+=1)for(var q=1;q<w-1;q+=1){n=y*w+q;e.push(Math.abs(4*g[n]-g[n-1]-g[n+1]-g[n-w]-g[n+w]))}
  e.sort(function(a,b){return a-b});var s=e[Math.floor(e.length*.99)]/Math.max(m,60)*128;window.__sharp=s;
  return s<25?'Снимката е размазана или на нея няма текст.':''}
-function photos(list,label){var box=el('div'),inp=el('input',{type:'file',accept:'image/*',multiple:true,className:'file',id:'photo'});
- function draw(){box.replaceChildren.apply(box,list.map(function(s,n){return el('div',{className:'shot'},[el('img',{src:s.src,alt:'Снимка '+(n+1)}),el('div',{},[el('b',{className:s.bad?'no':'yes',text:s.bad?'Не се чете':'Чете се'}),s.bad&&el('span',{text:s.bad+' Снимайте фактурата пак.'}),el('button',{type:'button',text:'Махни',onclick:function(){if(busy)return;list.splice(n,1);draw()}})])])}))}
+// Колко снимки от този проект са записани в Google Drive.
+function count(site){var t=token();if(!t)return Promise.reject();return drive('drive/v3/files?fields=files(id)&q='+encodeURIComponent("name='Проект "+site+"' and mimeType='application/vnd.google-apps.folder' and trashed=false"),{},t).then(function(r){return r.files&&r.files[0]?drive('drive/v3/files?pageSize=1000&fields=files(id)&q='+encodeURIComponent("'"+r.files[0].id+"' in parents and trashed=false"),{},t).then(function(x){return x.files.length}):0})}
+function photos(list,label,b){var box=el('div'),cnt=el('p',{className:'cnt'}),inp=el('input',{type:'file',accept:'image/*',multiple:true,className:'file',id:'photo'});
+ b.lab=function(){b.textContent=list.length?'Изпрати ('+list.length+')':'Изпрати'};
+ function draw(){cnt.textContent=list.length||list.sent?'Избрани снимки: '+list.length+(list.sent?', вече изпратени: '+list.sent:''):'';if(!busy)b.lab();box.replaceChildren.apply(box,list.map(function(s,n){return el('div',{className:'shot'},[el('img',{src:s.src,alt:'Снимка '+(n+1)}),el('div',{},[el('b',{className:s.bad?'no':'yes',text:s.bad?'Не се чете':'Чете се'}),s.bad&&el('span',{text:s.bad+' Снимайте фактурата пак.'}),el('button',{type:'button',text:'Махни',onclick:function(){if(busy)return;list.splice(n,1);draw()}})])])}))}
  list.draw=draw;
- inp.onchange=function(){if(busy)return;var fs=Array.from(inp.files);inp.value='';fs.reduce(function(p,f){return p.then(function(){if(list.length>=30)throw new Error('Най-много 30 снимки наведнъж. Изпратете тези и после добавете останалите.');return shrink(f).then(function(s){list.push(s);draw()})})},Promise.resolve()).catch(function(e){msg(errText(e),1)})};
- return el('div',{},[inp,el('label',{htmlFor:'photo',className:'big',text:label}),box])}
+ inp.onchange=function(){if(busy)return;var fs=Array.from(inp.files),i=0,o=app.querySelector('.msg'),free=30-list.length;inp.value='';o&&o.remove();busy=true;b.disabled=true;fs.reduce(function(p,f){return p.then(function(){if(list.length>=30)throw new Error('Избрахте '+fs.length+' снимки, а взех '+free+'. Наведнъж минават най-много 30. Изпратете тези и после добавете останалите.');b.textContent='Подготвям… '+(++i)+' от '+fs.length;return shrink(f).then(function(s){list.push(s);draw()})})},Promise.resolve()).catch(function(e){msg(errText(e),1)}).then(function(){busy=false;b.disabled=false;draw()})};
+ return el('div',{},[inp,el('label',{htmlFor:'photo',className:'big',text:label}),cnt,box])}
 
 function home(note){if(typeof note!=='string')note='';if(!cur)return ask(S.sites[0]);
  var k=[el('div',{className:'proj'},[el('b',{text:name(cur)}),el('span',{text:cur.work}),el('span',{text:'Изпълнител: '+S.name})])];if(note)k.push(el('div',{className:'msg',text:note}));
- k.push(btn('Качи снимка на фактура','main',invoice),btn('Поискай инструмент','',request));
+ var c=el('p',{className:'cnt'});count(cur.id).then(function(n){c.textContent='Качени снимки по проекта: '+n}).catch(function(){});
+ k.push(btn('Качи снимка на фактура','main',invoice),c,btn('Поискай инструмент','',request));
  if(S.requests.length){k.push(el('h2',{text:'Заявки за инструменти'}));S.requests.slice(0,8).forEach(function(r){k.push(el('div',{className:'row'},[el('div',{},[el('span',{text:r.tool}),el('small',{text:'Проект '+r.site+', '+r.date})]),el('span',{text:r.status})]))})}
  S.invoices.filter(function(r){return r.status==='не се чете'}).forEach(function(r){k.push(el('div',{className:'msg err',text:'Снимката от '+r.date+' за проект '+r.site+' не се чете. Качете я пак.'}))});
  show(k,1)}
-function invoice(){var l=[],b=btn('Изпрати','main',function(){if(!l.length)return msg('Изберете снимка на фактурата.',1);run(b,'Изпращам…',function(){return call('sendInvoice',{site:cur.id,photos:l,draw:l.draw,step:function(n,m){b.textContent='Изпращам… '+n+' от '+m}})},function(s){S=s;home(/^чака/.test(s.invoices[0].status)?'Изпратено. Петър трябва да потвърди, че сте на този проект.':'Изпратено.')})});
- show([el('h1',{text:'Снимка на фактура'}),site(),photos(l,'Избери от галерията'),b])}
+function invoice(){var l=[],b=btn('Изпрати','main',function(){if(!l.length)return msg('Изберете снимка на фактурата.',1);run(b,'Изпращам…',function(){return call('sendInvoice',{site:cur.id,photos:l,draw:l.draw,step:function(n,m){b.textContent='Изпращам… '+n+' от '+m}})},function(s){S=s;home('Изпратени снимки: '+l.sent+'.'+(/^чака/.test(s.invoices[0].status)?' Петър трябва да потвърди, че сте на този проект.':''))})});
+ show([el('h1',{text:'Снимка на фактура'}),site(),photos(l,'Избери от галерията',b),b])}
 function request(){var key=id(),b=btn('Изпрати за одобрение','main',function(){if(!val('tool'))return msg('Напишете какъв инструмент е нужен.',1);run(b,'Изпращам…',function(){return call('sendRequest',{id:key,site:cur.id,tool:val('tool'),price:val('price'),why:val('why')})},function(s){S=s;home('Заявката е изпратена. Изчакайте одобрение, преди да купите.')})});
  show([el('h1',{text:'Заявка за инструмент'}),site(),field('Инструмент','tool'),field('Цена около (евро)','price',{p:{inputMode:'decimal'}}),field('За какво е нужен','why',{area:1}),b])}
 back.onclick=function(){if(!busy)(goBack||home)()};
